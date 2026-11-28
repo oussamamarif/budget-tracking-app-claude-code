@@ -1,0 +1,196 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0;font-size:14px}[hidden]{display:none!important}</style></head><body>
+<title>Department Budget Manager</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: header, summary strip, department cards, then spending ledger */
+:root{--bg:#f3f6f5;--panel:#fff;--fg:#14231f;--muted:#586b65;--line:#d5dfdb;--accent:#0f6b57;--on-accent:#fff;--good:#1f8a4c;--warn:#a86400;--bad:#b3261e;--font:"Inter",system-ui,sans-serif;--head:"Space Grotesk","Inter",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1614;--panel:#16211e;--fg:#e5eeeb;--muted:#96aaa3;--line:#2a3a35;--accent:#55c2a6;--on-accent:#07221b;--good:#5ccf8a;--warn:#e8aa4c;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1614;--panel:#16211e;--fg:#e5eeeb;--muted:#96aaa3;--line:#2a3a35;--accent:#55c2a6;--on-accent:#07221b;--good:#5ccf8a;--warn:#e8aa4c;--bad:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);line-height:1.45}
+main{max-width:1040px;margin:auto;padding-block:24px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:24px}
+h1,h2,h3{font-family:var(--head);margin:0;text-wrap:balance}
+h1{font-size:1.7rem}h2{font-size:1.15rem}h3{font-size:1rem;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.between{justify-content:space-between}
+.muted{color:var(--muted)}.num{font-variant-numeric:tabular-nums}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.stats b{display:block;font:600 1.35rem var(--head);overflow-wrap:anywhere}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.card{display:grid;gap:10px;align-content:start}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%}
+.ok{--s:var(--good)}.near{--s:var(--warn)}.over{--s:var(--bad)}
+.bar i{background:var(--s)}.status{color:var(--s);font-weight:600;font-size:.85rem}
+form{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{display:grid;gap:4px;font-size:.8rem;color:var(--muted);flex:1 1 140px;min-width:0}
+input,select{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px;width:100%;min-width:0}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:6px;padding:8px 14px;border:1px solid var(--line);background:transparent;color:var(--fg)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+button.small{padding:4px 10px;font-size:.8rem}button.danger{color:var(--bad)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:520px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{font-size:.75rem;color:var(--muted)}
+.r{text-align:right}
+#msg{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;border-color:var(--warn)}
+.stack{display:grid;gap:12px;min-width:0}
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+<main>
+<header class="row between">
+  <div><h1>Department Budget Manager</h1><div class="muted" id="where">Loading your data…</div></div>
+  <div class="row"><button id="export">Export CSV</button></div>
+</header>
+<div id="msg" class="panel" role="status" hidden></div>
+<section class="stats" id="stats"></section>
+<section class="stack">
+  <h2 id="deptHead">Add a department</h2>
+  <form id="deptForm" class="panel">
+    <label>Department name<input id="dName" required maxlength="60" placeholder="e.g. Marketing"></label>
+    <label>Budget (DZD)<input id="dBudget" type="number" min="0" max="1000000000000" step="0.01" required></label>
+    <button class="primary" id="dSave">Add department</button>
+    <button type="button" id="dCancel" hidden>Cancel</button>
+  </form>
+  <div class="cards" id="cards"></div>
+</section>
+<section class="stack">
+  <h2 id="expHead">Record spending</h2>
+  <form id="expForm" class="panel">
+    <label>Department<select id="eDept" required></select></label>
+    <label>Amount (DZD)<input id="eAmount" type="number" min="0.01" max="1000000000000" step="0.01" required></label>
+    <label>Date<input id="eDate" type="date" required></label>
+    <label>Description<input id="eNote" maxlength="200" placeholder="What was it for?"></label>
+    <button class="primary" id="eSave">Add expense</button>
+    <button type="button" id="eCancel" hidden>Cancel</button>
+  </form>
+  <div class="panel stack">
+    <div class="row between"><h2>Spending history</h2><select id="filter" aria-label="Filter by department" style="width:auto;max-width:100%"></select></div>
+    <div class="scroll"><table><thead><tr><th>Date</th><th>Department</th><th>Description</th><th class="r">Amount</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div id="noRows" class="muted"></div>
+  </div>
+</section>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const state={departments:[],expenses:[]};
+let store=null,ready=false,editDept=null,editExp=null,armed=null;
+const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n};
+const money=c=>new Intl.NumberFormat("en",{style:"currency",currency:"DZD",minimumFractionDigits:2,maximumFractionDigits:2}).format(c/100);
+const toCents=v=>Math.round(Number(v)*100);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const say=t=>{$("msg").textContent=t;$("msg").hidden=!t};
+$("eDate").value=today();
+
+/* storage: SQLite through the server API */
+async function api(path,method="GET",body){
+  const r=await fetch(path,{method,headers:{"X-Budget-App":"1","Content-Type":"application/json"},body:body&&JSON.stringify(body)});
+  if(!r.ok)throw new Error(r.status);
+  return r.json();
+}
+let version=0,offline=false;
+async function load(){
+  const v=++version;
+  try{
+    const d=await api("/api/data");if(v!==version)return;
+    const changed=!ready||JSON.stringify(d)!==JSON.stringify(state);
+    Object.assign(state,d);ready=true;
+    if(offline){offline=false;say("")}
+    $("where").textContent="";
+    if(changed)render();
+  }catch(e){offline=true;say("Can't reach the server. Check that it is running.")}
+}
+function apiStore(){
+  const send=async(...a)=>{await api(...a);await load()};
+  return{
+    put:(col,id,data)=>send("/api/"+col+"/"+id,"PUT",data),
+    del:(col,id)=>send("/api/"+col+"/"+id,"DELETE")
+  };
+}
+async function attempt(fn){
+  if(!store||!ready){say("Still loading. Try again in a moment.");return false}
+  try{await fn();say("");return true}catch(e){say("That change wasn't saved. Check the server is running and the name is not already used.");return false}
+}
+
+const spentBy=id=>state.expenses.filter(e=>e.deptId===id).reduce((a,e)=>a+e.cents,0);
+const level=(s,b)=>s>b?"over":(b&&s>=b*.8)?"near":"ok";
+const deptName=id=>state.departments.find(d=>d.id===id)?.name||"Deleted department";
+const sorted=()=>[...state.departments].sort((a,b)=>a.name.localeCompare(b.name));
+
+/* two-click delete */
+function delBtn(key,label,action){
+  const b=el("button",{type:"button",className:"small danger",textContent:armed===key?label:"Delete"});
+  b.onclick=async()=>{if(armed!==key){armed=key;render();return}armed=null;await attempt(action);render()};
+  return b;
+}
+function render(){
+  const depts=sorted(),budget=depts.reduce((a,d)=>a+d.budgetCents,0);
+  const ids=new Set(depts.map(d=>d.id)),exps=state.expenses.filter(e=>ids.has(e.deptId));
+  const spent=exps.reduce((a,e)=>a+e.cents,0),over=depts.filter(d=>spentBy(d.id)>d.budgetCents).length;
+  $("stats").replaceChildren(...[["Total budget",money(budget)],["Total spent",money(spent)],[budget<spent?"Over budget by":"Remaining",money(Math.abs(budget-spent))],["Departments over budget",over+" of "+depts.length]]
+    .map(([k,v])=>el("div",{className:"panel"},el("span",{className:"muted",textContent:k}),el("b",{className:"num",textContent:v}))));
+  $("cards").replaceChildren(...depts.map(d=>{
+    const s=spentBy(d.id),left=d.budgetCents-s,l=level(s,d.budgetCents),pct=d.budgetCents?s/d.budgetCents*100:(s?100:0);
+    const fill=el("i");fill.style.width=Math.min(pct,100)+"%";
+    const edit=el("button",{type:"button",className:"small",textContent:"Edit"});
+    edit.onclick=()=>{editDept=d.id;$("dName").value=d.name;$("dBudget").value=d.budgetCents/100;formMode();$("deptHead").scrollIntoView();$("dName").focus()};
+    const add=el("button",{type:"button",className:"small",textContent:"Add expense"});
+    add.onclick=()=>{$("eDept").value=d.id;$("expHead").scrollIntoView();$("eAmount").focus()};
+    return el("article",{className:"panel card "+l},el("h3",{textContent:d.name}),
+      el("div",{className:"num",textContent:money(s)+" spent of "+money(d.budgetCents)}),
+      el("div",{className:"bar"},fill),
+      el("div",{className:"status num",textContent:left<0?"Over budget by "+money(-left):money(left)+" left"+(d.budgetCents?" ("+Math.round(pct)+"% used)":"")}),
+      el("div",{className:"row"},add,edit,delBtn("d"+d.id,"Confirm: delete department and its spending",async()=>{
+        await store.del("departments",d.id);if(editDept===d.id)resetDept();
+      })));
+  }));
+  if(!depts.length)$("cards").append(el("p",{className:"muted",textContent:ready?"No departments yet. Add your first one above to set its budget.":"Loading departments…"}));
+  for(const [id,first] of [["eDept","Choose a department"],["filter","All departments"]]){
+    const cur=$(id).value;
+    $(id).replaceChildren(el("option",{value:"",textContent:first}),...depts.map(d=>el("option",{value:d.id,textContent:d.name})));
+    $(id).value=ids.has(cur)?cur:"";
+  }
+  const f=$("filter").value,list=exps.filter(e=>!f||e.deptId===f).sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt-a.createdAt);
+  $("rows").replaceChildren(...list.map(e=>{
+    const edit=el("button",{type:"button",className:"small",textContent:"Edit"});
+    edit.onclick=()=>{editExp=e.id;$("eDept").value=e.deptId;$("eAmount").value=e.cents/100;$("eDate").value=e.date;$("eNote").value=e.note;formMode();$("expHead").scrollIntoView();$("eAmount").focus()};
+    return el("tr",{},el("td",{className:"num",textContent:e.date}),el("td",{textContent:deptName(e.deptId)}),el("td",{textContent:e.note||"—"}),el("td",{className:"r num",textContent:money(e.cents)}),
+      el("td",{},el("div",{className:"row"},edit,delBtn("e"+e.id,"Confirm delete",async()=>{await store.del("expenses",e.id);if(editExp===e.id)resetExp()}))));
+  }));
+  $("noRows").textContent=list.length?"":"No spending recorded yet. Expenses you add will appear here.";
+}
+function formMode(){
+  $("deptHead").textContent=editDept?"Edit department":"Add a department";$("dSave").textContent=editDept?"Save changes":"Add department";$("dCancel").hidden=!editDept;
+  $("expHead").textContent=editExp?"Edit expense":"Record spending";$("eSave").textContent=editExp?"Save changes":"Add expense";$("eCancel").hidden=!editExp;
+}
+function resetDept(){editDept=null;$("deptForm").reset();formMode()}
+function resetExp(){editExp=null;$("eAmount").value="";$("eNote").value="";$("eDate").value=today();formMode()}
+$("dCancel").onclick=resetDept;$("eCancel").onclick=resetExp;
+$("deptForm").onsubmit=async ev=>{
+  ev.preventDefault();const name=$("dName").value.trim();if(!name)return say("Enter a department name.");
+  if(state.departments.some(d=>d.id!==editDept&&d.name.toLowerCase()===name.toLowerCase()))return say("A department with that name already exists.");
+  const old=state.departments.find(d=>d.id===editDept),id=editDept||newId(),data={name,budgetCents:toCents($("dBudget").value),createdAt:old?.createdAt||Date.now()};
+  $("dSave").disabled=true;if(await attempt(()=>store.put("departments",id,data)))resetDept();$("dSave").disabled=false;
+};
+$("expForm").onsubmit=async ev=>{
+  ev.preventDefault();const cents=toCents($("eAmount").value);if(!$("eDept").value||!(cents>0))return say("Choose a department and enter an amount above zero.");
+  const old=state.expenses.find(e=>e.id===editExp),id=editExp||newId(),data={deptId:$("eDept").value,cents,date:$("eDate").value,note:$("eNote").value.trim(),createdAt:old?.createdAt||Date.now()};
+  $("eSave").disabled=true;if(await attempt(()=>store.put("expenses",id,data)))resetExp();$("eSave").disabled=false;
+};
+$("filter").onchange=render;
+function csv(){
+  const q=v=>{let s=String(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
+  const line=a=>a.map(q).join(",");
+  return[line(["Department","Budget","Spent","Remaining","Currency"]),...sorted().map(d=>{const s=spentBy(d.id);return line([d.name])+","+[d.budgetCents/100,s/100,(d.budgetCents-s)/100].join(",")+","+q("DZD")}),"",
+    line(["Date","Department","Description","Amount"]),...state.expenses.map(e=>line([e.date,deptName(e.deptId),e.note])+","+e.cents/100)].join("\r\n");
+}
+$("export").onclick=async()=>{
+  const a=el("a",{href:URL.createObjectURL(new Blob([csv()],{type:"text/csv"})),download:"budget.csv"});a.click();
+};
+render();
+store=apiStore();load();
+// pick up other users' changes; skip while a delete is awaiting confirmation
+setInterval(()=>{if(!armed)load()},10000);
+})();
+</script>
+</body></html>
